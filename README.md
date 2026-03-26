@@ -20,6 +20,8 @@
 
 ```javascript
 javascript:void(window.open('[https://t.mozui.cn/?url='+encodeURIComponent(location.href](https://t.mozui.cn/?url='+encodeURIComponent(location.href))));
+```
+
 在浏览任意网页时点击该书签，即可自动跳转到系统并一键填入当前网页链接！
 
 🚀 极简部署 (免编译，适合新手)
