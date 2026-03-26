@@ -19,7 +19,7 @@
 部署完成后，你可以在浏览器的书签栏新建一个书签，URL 填入以下代码（请将 `t.mozui.cn` 换成你自己的域名）：
 
 ```javascript
-javascript:void(window.open('[https://t.mozui.cn/?url='+encodeURIComponent(location.href](https://t.mozui.cn/?url='+encodeURIComponent(location.href))));
+javascript:void(window.open('https://t.mozui.cn/?url='+encodeURIComponent(location.href)));
 ```
 
 在浏览任意网页时点击该书签，即可自动跳转到系统并一键填入当前网页链接！
