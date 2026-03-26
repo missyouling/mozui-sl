@@ -39,6 +39,16 @@ function App() {
     document.body.style.backgroundPosition = 'center';
     document.body.style.backgroundAttachment = 'fixed';
     document.body.style.backgroundRepeat = 'no-repeat';
+
+    // 🏆 新增：监听书签传过来的 URL 参数并自动填充
+    const params = new URLSearchParams(window.location.search);
+    const queryUrl = params.get('url');
+    if (queryUrl) {
+      setInputUrl(queryUrl);
+      setTimeout(() => {
+        showToast('💡 已自动填入当前网页链接');
+      }, 500);
+    }
   }, []);
 
   useEffect(() => {

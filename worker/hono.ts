@@ -1,6 +1,5 @@
 import { Hono } from "hono";
 
-// 声明环境变量类型
 export interface Env {
   KV: KVNamespace;
   ADMIN_PWD_DEFAULT?: string;
@@ -289,9 +288,11 @@ app.get("/:id", async (c) => {
     </div>
     <div class="grid" id="grid"></div>
     <div class="pagination" id="pagination"></div>
+    
     <div class="footer">
       MOZUI 短链接 | GitHub: <a href="https://github.com/missyouling/mozui-sl" target="_blank">missyouling/mozui-sl</a>
     </div>
+
   </div>
   <div class="modal-overlay" id="modal"><div class="modal-content" id="modal-body"></div></div>
 
@@ -434,28 +435,190 @@ app.get("/:id", async (c) => {
   </script>
 </body>
 </html>`;
-  }
+}
 
-  if (isStatRequest) {
-    const rawData = await c.env.KV.get(id);
-    if (!rawData) return c.html(`<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8"><title>Oops!</title><style>body{font-family:-apple-system,sans-serif;background:#f4f4f4;display:flex;justify-content:center;align-items:center;height:100vh;margin:0;} .box{background:white;padding:40px 60px;border-radius:24px;box-shadow:0 12px 48px rgba(0,0,0,0.1);text-align:center;} h2{margin:0 0 10px 0;color:#1d1d1f;font-size:24px;} p{color:#6e6e73;margin:0;font-size:15px;}</style></head><body><div class="box"><h2>❌ 访问失败</h2><p>链接不存在或已焚毁</p></div></body></html>`, 404);
-    let targetUrl = rawData, clicks = 0;
-    try { const p = JSON.parse(rawData); if (p && p.url) { targetUrl = p.url; clicks = p.clicks || 0; } } catch (e) {}
+function renderIndexHtml() {
+  return `<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>MOZUI 短链接生成器</title>
+  <style>
+    :root { --app-text: #1D1D1F; --app-secondary-text: #86868B; --apple-blue: #0071E3; --apple-blue-hover: #147BE5; --border-color: rgba(0, 0, 0, 0.08); --border-radius-input: 16px; --border-radius-card: 28px; }
+    body { font-family: -apple-system, "SF Pro Display", sans-serif; margin: 0; padding: 0; color: var(--app-text); min-height: 100vh; display: flex; justify-content: center; align-items: center; background-image: url('https://bing.img.run/rand.php'); background-size: cover; background-position: center; background-attachment: fixed; }
+    .container { width: 100%; padding: 2rem 1rem; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; }
+    .glass-panel { background: rgba(255, 255, 255, 0.55); backdrop-filter: blur(30px) saturate(180%); -webkit-backdrop-filter: blur(30px) saturate(180%); padding: 3.5rem 3rem; border-radius: var(--border-radius-card); border: 1px solid rgba(255, 255, 255, 0.4); box-shadow: 0 12px 48px rgba(0, 0, 0, 0.12); width: 100%; max-width: 540px; box-sizing: border-box; z-index: 10; }
+    h1 { font-size: 38px; font-weight: 700; margin: 0 0 2.5rem 0; letter-spacing: -0.04em; text-align: center; }
+    .input-group { display: flex; flex-direction: column; gap: 16px; margin-bottom: 2.5rem; }
+    input { width: 100%; font-size: 17px; padding: 16px 20px; border: 1px solid var(--border-color); border-radius: var(--border-radius-input); background: rgba(255, 255, 255, 0.6); color: var(--app-text); transition: all 0.2s; outline: none; box-sizing: border-box; }
+    input:focus { background: #fff; border-color: var(--apple-blue); box-shadow: 0 0 0 4px rgba(0, 113, 227, 0.15); }
+    .row { display: flex; gap: 12px; }
+    .custom-select { position: relative; flex: 1; user-select: none; }
+    .select-trigger { width: 100%; font-size: 17px; padding: 16px 20px; border: 1px solid var(--border-color); border-radius: var(--border-radius-input); background: rgba(255, 255, 255, 0.6); display: flex; justify-content: space-between; align-items: center; cursor: pointer; transition: all 0.2s; box-sizing: border-box; }
+    .custom-select.active .select-trigger { background: #fff; border-color: var(--apple-blue); box-shadow: 0 0 0 4px rgba(0, 113, 227, 0.15); }
+    .chevron { width: 16px; height: 16px; stroke: var(--app-secondary-text); transition: transform 0.2s; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+    .custom-select.active .chevron { transform: rotate(180deg); stroke: var(--apple-blue); }
+    .select-menu { position: absolute; top: calc(100% + 8px); left: 0; width: 100%; background: rgba(255, 255, 255, 0.85); backdrop-filter: blur(40px) saturate(200%); border: 1px solid rgba(255,255,255,0.5); border-radius: 20px; box-shadow: 0 10px 40px rgba(0,0,0,0.15); padding: 6px; box-sizing: border-box; z-index: 100; opacity: 0; visibility: hidden; transform: translateY(-10px); transition: all 0.2s; }
+    .custom-select.active .select-menu { opacity: 1; visibility: visible; transform: translateY(0); }
+    .select-option { padding: 12px 16px; font-size: 16px; border-radius: 14px; cursor: pointer; transition: all 0.1s; }
+    .select-option:hover { background: var(--apple-blue); color: white; }
+    .select-option.selected { background: rgba(0, 113, 227, 0.1); color: var(--apple-blue); font-weight: 600; }
+    .slug-tooltip { font-size: 13px; color: var(--app-secondary-text); text-align: center; margin-top: -4px; margin-bottom: 8px; }
+    .generate-btn { width: 100%; padding: 16px 28px; font-size: 17px; font-weight: 600; border-radius: var(--border-radius-input); border: none; background: var(--apple-blue); color: white; cursor: pointer; transition: all 0.2s; }
+    .generate-btn:hover { background: var(--apple-blue-hover); }
+    .generate-btn:disabled { opacity: 0.6; cursor: not-allowed; }
     
-    return c.html(`<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>统计 - MOZUI</title><style>body{font-family:-apple-system,sans-serif;background:#f4f4f4;background-image:url('https://api.dujin.org/bing/1920.php');background-size:cover;background-position:center;display:flex;justify-content:center;align-items:center;min-height:100vh;margin:0;color:#1D1D1F;}.card{background:rgba(255,255,255,0.65);backdrop-filter:blur(40px) saturate(180%);-webkit-backdrop-filter:blur(40px) saturate(180%);padding:3rem 2.5rem;border-radius:28px;border:1px solid rgba(255,255,255,0.4);box-shadow:0 12px 48px rgba(0,0,0,0.12);text-align:center;max-width:420px;width:90%;z-index:10;}h2{margin:0 0 5px 0;font-size:24px;font-weight:600;}.slug{font-size:14px;color:#86868B;margin-bottom:25px;font-weight:500;}.number{font-size:72px;font-weight:700;color:#0071E3;margin:10px 0;letter-spacing:-2px;}.label{color:#86868B;font-size:15px;margin-bottom:30px;font-weight:500;}.url-box{word-break:break-all;font-size:14px;color:#1D1D1F;background:rgba(255,255,255,0.6);padding:14px;border-radius:16px;margin-bottom:30px;border:1px solid rgba(0,0,0,0.05);text-align:left;line-height:1.5;}.back-btn{display:inline-block;padding:14px 32px;background:#0071E3;color:white;text-decoration:none;border-radius:20px;font-weight:600;transition:background 0.2s;}.back-btn:hover{background:#147BE5;}</style></head><body><div class="card"><h2>访问统计</h2><div class="slug">/${id}</div><div class="number">${clicks}</div><div class="label">累计跳转次数</div><div class="url-box"><span style="color:#86868B;font-size:12px;display:block;margin-bottom:4px;">目标链接：</span>${targetUrl}</div><a href="/" class="back-btn">返回生成短链</a></div><div style="position: absolute; bottom: 30px; width: 100%; text-align: center; font-size: 13px; color: rgba(255, 255, 255, 0.8); text-shadow: 0 1px 4px rgba(0,0,0,0.2); font-weight: 500; z-index:1;">MOZUI 短链接 | GitHub: <a href="https://github.com/missyouling/mozui-sl" target="_blank" style="color: #fff; text-decoration: none;">missyouling/mozui-sl</a></div></body></html>`);
-  }
+    .result-section { display: none; text-align: center; animation: fadeIn 0.4s; }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+    .result-label { font-size: 14px; font-weight: 500; color: var(--app-secondary-text); margin-bottom: 1rem; }
+    .link-box { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 1.2rem 1.5rem; background: rgba(255, 255, 255, 0.5); border-radius: 16px; border: 1px solid rgba(0, 0, 0, 0.05); margin-bottom: 1.5rem; }
+    .short-link { font-size: 18px; font-weight: 500; color: var(--apple-blue); text-decoration: none; word-break: break-all; }
+    .copy-btn { padding: 8px 18px; font-size: 14px; font-weight: 600; border-radius: 20px; border: none; background: var(--app-text); color: white; cursor: pointer; transition: all 0.2s; white-space: nowrap; }
+    .copy-btn:hover { opacity: 0.85; }
+    .qr-container { display: flex; flex-direction: column; align-items: center; padding: 1.5rem; background: rgba(255, 255, 255, 0.6); border-radius: var(--border-radius-input); }
+    .qr-code { width: 150px; height: 150px; border-radius: 12px; margin-bottom: 12px; }
+    .qr-tip { font-size: 13px; color: var(--app-secondary-text); margin: 0; }
+    
+    .toast-container { position: fixed; top: 32px; left: 50%; transform: translateX(-50%); z-index: 9999; pointer-events: none; }
+    .toast-message { background: rgba(255, 255, 255, 0.9); backdrop-filter: blur(24px); border-radius: 100px; padding: 12px 24px; font-size: 14px; font-weight: 600; box-shadow: 0 8px 32px rgba(0,0,0,0.12); border: 1px solid rgba(0,0,0,0.05); animation: toastIn 0.3s forwards, toastOut 0.4s 2.5s forwards; }
+    @keyframes toastIn { from { opacity: 0; transform: translateY(-30px); } to { opacity: 1; transform: translateY(0); } }
+    @keyframes toastOut { from { opacity: 1; transform: translateY(0); } to { opacity: 0; transform: translateY(-20px); } }
 
-  const rawData = await c.env.KV.get(id);
-  if (!rawData) return c.html(`<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8"><title>Oops!</title><style>body{font-family:-apple-system,sans-serif;background:#f4f4f4;display:flex;justify-content:center;align-items:center;height:100vh;margin:0;} .box{background:white;padding:40px 60px;border-radius:24px;box-shadow:0 12px 48px rgba(0,0,0,0.1);text-align:center;} h2{margin:0 0 10px 0;color:#1d1d1f;font-size:24px;} p{color:#6e6e73;margin:0;font-size:15px;}</style></head><body><div class="box"><h2>❌ 访问失败</h2><p>链接不存在或已焚毁</p></div></body></html>`, 404);
-  let targetUrl = rawData, clicks = 0, expireAt: number | undefined = undefined;
-  try { const p = JSON.parse(rawData); if (p && p.url) { targetUrl = p.url; clicks = p.clicks || 0; expireAt = p.expireAt; } } catch (e) {}
+    .footer { margin-top: 1.5rem; text-align: center; font-size: 13px; color: rgba(255, 255, 255, 0.8); text-shadow: 0 1px 4px rgba(0,0,0,0.2); font-weight: 500; z-index: 1; }
+    .footer a { color: #fff; text-decoration: none; transition: opacity 0.2s; }
+    .footer a:hover { opacity: 0.8; text-decoration: underline; }
+  </style>
+</head>
+<body>
+  <div id="toastRoot"></div>
+  <div class="container">
+    <div class="glass-panel">
+      <h1>MOZUI 短链接</h1>
+      <div class="input-group">
+        <input type="url" id="longUrl" placeholder="此处输入或粘贴长链接...">
+        <div class="row">
+          <input type="text" id="customSlug" placeholder="自定义后缀 (可选)" maxlength="20" style="flex: 1.5">
+          <div class="custom-select" id="ttlSelect">
+            <div class="select-trigger" onclick="toggleSelect(event)">
+              <span id="ttlLabel">永久有效</span>
+              <svg class="chevron" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+            </div>
+            <div class="select-menu">
+              <div class="select-option selected" onclick="chooseTtl(0, '永久有效', this)">永久有效</div>
+              <div class="select-option" onclick="chooseTtl(3600, '1 小时', this)">1 小时</div>
+              <div class="select-option" onclick="chooseTtl(86400, '1 天', this)">1 天</div>
+              <div class="select-option" onclick="chooseTtl(604800, '7 天', this)">7 天</div>
+            </div>
+          </div>
+        </div>
+        <div class="slug-tooltip">* 留空默认生成 4 位随机字母。自定义支持字母、数字、- 及 _。</div>
+        <button class="generate-btn" id="genBtn" onclick="generate()">生成短链接</button>
+      </div>
+      
+      <div class="result-section" id="resultSec">
+        <p class="result-label">生成结果</p>
+        <div class="link-box">
+          <a href="#" target="_blank" class="short-link" id="resLink"></a>
+          <button class="copy-btn" id="copyBtn" onclick="copyToClip()">复制链接</button>
+        </div>
+        <div class="qr-container">
+          <img id="qrImg" class="qr-code" src="" alt="QR">
+          <p class="qr-tip">手机扫码即可直接访问</p>
+          <p style="margin:8px 0 0;font-size:12px;color:#0071E3;font-weight:500">💡 在浏览器网址末尾加 + 号可查看访问统计</p>
+        </div>
+      </div>
+    </div>
+    
+    <div class="footer">
+      MOZUI 短链接 | GitHub: <a href="https://github.com/missyouling/mozui-sl" target="_blank">missyouling/mozui-sl</a>
+    </div>
 
-  c.executionCtx.waitUntil((async () => {
-    const newData = JSON.stringify({ url: targetUrl, clicks: clicks + 1, expireAt });
-    const writeOptions: any = { metadata: { url: targetUrl, clicks: clicks + 1, expireAt } };
-    if (expireAt) writeOptions.expiration = expireAt;
-    await c.env.KV.put(id, newData, writeOptions);
-  })());
+  </div>
 
-  return c.redirect(targetUrl);
-});
+  <script>
+    // 🏆 新增：提取 URL 参数以支持书签调用
+    window.onload = () => {
+      const params = new URLSearchParams(window.location.search);
+      const queryUrl = params.get('url');
+      if (queryUrl) {
+        document.getElementById('longUrl').value = queryUrl;
+        setTimeout(() => showToast('💡 已自动填入当前网页链接'), 500);
+      }
+    };
+
+    let currentTtl = 0;
+    let toastTimer;
+
+    function showToast(msg) {
+      const root = document.getElementById('toastRoot');
+      root.innerHTML = \`<div class="toast-container"><div class="toast-message">\${msg}</div></div>\`;
+      if(toastTimer) clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => root.innerHTML = '', 3000);
+    }
+
+    function toggleSelect(e) { e.stopPropagation(); document.getElementById('ttlSelect').classList.toggle('active'); }
+    function chooseTtl(val, label, el) {
+      currentTtl = val;
+      document.getElementById('ttlLabel').innerText = label;
+      document.querySelectorAll('.select-option').forEach(n => n.classList.remove('selected'));
+      el.classList.add('selected');
+      document.getElementById('ttlSelect').classList.remove('active');
+    }
+    document.addEventListener('click', e => {
+      const sel = document.getElementById('ttlSelect');
+      if(sel && !sel.contains(e.target)) sel.classList.remove('active');
+    });
+
+    async function generate() {
+      const link = document.getElementById('longUrl').value.trim();
+      const slug = document.getElementById('customSlug').value.trim();
+      if(!link) { showToast('⚠️ 请输入长链接'); return; }
+      
+      const btn = document.getElementById('genBtn');
+      btn.innerText = '正在处理...'; btn.disabled = true;
+
+      try {
+        const res = await fetch('/api/set-link', {
+          method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({ link, slug, ttl: currentTtl === 0 ? undefined : currentTtl })
+        });
+        const data = await res.json();
+        
+        if (data.existingId) {
+           showResult(data.existingId);
+           copyToClip(data.existingId);
+           showToast('⚠️ 链接已存在，已为您自动提取并复制！');
+        } else if (res.status !== 200) {
+           showToast('❌ ' + (data.error || '生成失败'));
+        } else {
+           showResult(data.id);
+           showToast('✅ 生成成功');
+        }
+      } catch(e) {
+        showToast('❌ 网络错误');
+      } finally {
+        btn.innerText = '生成短链接'; btn.disabled = false;
+      }
+    }
+
+    function showResult(id) {
+      const fullUrl = window.location.protocol + '//' + window.location.host + '/' + id;
+      document.getElementById('resLink').innerText = fullUrl;
+      document.getElementById('resLink').href = fullUrl;
+      document.getElementById('qrImg').src = 'https://api.qrserver.com/v1/create-qr-code/?size=180x180&margin=10&data=' + encodeURIComponent(fullUrl);
+      document.getElementById('resultSec').style.display = 'block';
+      document.getElementById('copyBtn').innerText = '复制链接';
+    }
+
+    function copyToClip(forceId) {
+      const url = forceId ? (window.location.protocol + '//' + window.location.host + '/' + forceId) : document.getElementById('resLink').innerText;
+      navigator.clipboard.writeText(url).then(() => {
+        document.getElementById('copyBtn').innerText = '已复制';
+        if(!forceId) showToast('✅ 链接已复制到剪贴板');
+      });
+    }
+  </script>
+</body>
+</html>`;
+}
