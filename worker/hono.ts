@@ -1,0 +1,461 @@
+import { Hono } from "hono";
+
+// 声明环境变量类型
+export interface Env {
+  KV: KVNamespace;
+  ADMIN_PWD_DEFAULT?: string;
+  WHITELIST_IPS?: string;
+}
+
+export const app = new Hono<{ Bindings: Env }>();
+
+interface SetLinkRequest { link: string; slug?: string; ttl?: number; }
+
+function generateRandomLetters(length: number) {
+  const chars = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ';
+  let result = '';
+  for (let i = 0; i < length; i++) result += chars.charAt(Math.floor(Math.random() * chars.length));
+  return result;
+}
+
+async function sha256(message: string) {
+  const msgBuffer = new TextEncoder().encode(message);
+  const hashBuffer = await crypto.subtle.digest('SHA-256', msgBuffer);
+  const hashArray = Array.from(new Uint8Array(hashBuffer));
+  return hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
+}
+
+app.post("/api/set-link", async (c) => {
+  const ip = c.req.header("cf-connecting-ip") || "unknown";
+  
+  const whitelistStr = c.env.WHITELIST_IPS || "";
+  const whitelistArray = whitelistStr.split(',').map(item => item.trim());
+  const isDynamicWhitelisted = await c.env.KV.get("whitelist_ip:" + ip);
+  const isWhitelisted = whitelistArray.includes(ip) || !!isDynamicWhitelisted;
+
+  let usage = 0;
+  let rlKey = "";
+  
+  if (!isWhitelisted && ip !== "unknown") {
+    const dateStr = new Date().toISOString().split("T")[0];
+    rlKey = `rate_limit:${ip}:${dateStr}`;
+    usage = parseInt(await c.env.KV.get(rlKey) || "0");
+    if (usage >= 10) {
+      return c.json({ error: "为了防止滥用，单个网络每天最多生成 10 个短链接哦" }, 429);
+    }
+  }
+
+  const body = await c.req.json<SetLinkRequest>();
+  let link = body.link;
+  let id = body.slug;
+  let ttl = body.ttl;
+
+  if (!/^https?:\/\//i.test(link)) link = "https://" + link;
+
+  const urlHash = await sha256(link);
+  const existingSlug = await c.env.KV.get("url:" + urlHash);
+  if (existingSlug) {
+    const actuallyExists = await c.env.KV.get(existingSlug);
+    if (actuallyExists) {
+      return c.json({ error: `该长链接已存在，对应的短链为 /${existingSlug}`, existingId: existingSlug }, 409);
+    }
+  }
+
+  if (id) {
+    if (!/^[a-zA-Z0-9_-]+$/.test(id)) return c.json({ error: "后缀格式错误" }, 400);
+    if (id === "admin" || id === "admin_pwd" || id.startsWith("url:") || id.startsWith("rate_limit:") || id.startsWith("whitelist_ip:")) {
+      return c.json({ error: "保留关键字，无法使用" }, 400);
+    }
+    if (await c.env.KV.get(id)) return c.json({ error: "该自定义后缀已被占用" }, 409);
+  } else {
+    id = generateRandomLetters(4);
+    let attempts = 0;
+    while (await c.env.KV.get(id) && attempts < 5) { id = generateRandomLetters(4); attempts++; }
+    if (attempts === 5) id = Math.random().toString(36).substring(2, 6);
+  }
+
+  const options: any = { metadata: { url: link, clicks: 0 } };
+  const revOptions: any = {}; 
+  let expireAt: number | undefined = undefined;
+  
+  if (ttl && ttl >= 60) {
+    options.expirationTtl = ttl;
+    revOptions.expirationTtl = ttl;
+    expireAt = Math.floor(Date.now() / 1000) + ttl;
+    options.metadata.expireAt = expireAt;
+  }
+
+  const dataToSave = JSON.stringify({ url: link, clicks: 0, expireAt });
+  await c.env.KV.put(id, dataToSave, options);
+  await c.env.KV.put("url:" + urlHash, id, revOptions);
+  
+  if (!isWhitelisted && ip !== "unknown") {
+    await c.env.KV.put(rlKey, (usage + 1).toString(), { expirationTtl: 86400 });
+  }
+  
+  return c.json({ id });
+});
+
+app.post("/api/admin/action", async (c) => {
+  const body = await c.req.json();
+  const defaultPwd = c.env.ADMIN_PWD_DEFAULT || "admin888*";
+  const currentPwd = (await c.env.KV.get("admin_pwd")) || defaultPwd;
+  
+  if (body.pwd !== currentPwd) return c.json({ error: "Unauthorized" }, 401);
+
+  if (body.action === "change_pwd") {
+    if (!body.newPwd || body.newPwd.length < 3) return c.json({ error: "密码太短" }, 400);
+    await c.env.KV.put("admin_pwd", body.newPwd);
+    return c.json({ success: true });
+  }
+  
+  if (body.action === "whitelist_ip") {
+    const clientIp = c.req.header("cf-connecting-ip") || "unknown";
+    if (clientIp !== "unknown") {
+      await c.env.KV.put("whitelist_ip:" + clientIp, "true", { expirationTtl: 2592000 });
+      return c.json({ success: true });
+    }
+    return c.json({ error: "无法获取网络标识" }, 400);
+  }
+
+  if (body.action === "delete") {
+    const rawData = await c.env.KV.get(body.id);
+    if (rawData) {
+      let url = rawData;
+      try { const p = JSON.parse(rawData); if (p.url) url = p.url; } catch(e){}
+      const hash = await sha256(url);
+      await c.env.KV.delete("url:" + hash);
+    }
+    await c.env.KV.delete(body.id);
+    return c.json({ success: true });
+  }
+
+  if (body.action === "edit") {
+    const rawData = await c.env.KV.get(body.id);
+    if (!rawData) return c.json({ error: "找不到该链接" }, 404);
+    
+    let parsed: any = {};
+    try { parsed = JSON.parse(rawData); } catch(e) { parsed = { url: rawData, clicks: 0 }; }
+    
+    const oldUrl = parsed.url;
+    const newUrl = body.newUrl;
+
+    if (oldUrl !== newUrl) {
+      const newHash = await sha256(newUrl);
+      const existing = await c.env.KV.get("url:" + newHash);
+      if (existing && existing !== body.id) {
+        return c.json({ error: `该目标链接已被短链 /${existing} 占用` }, 409);
+      }
+      const oldHash = await sha256(oldUrl);
+      await c.env.KV.delete("url:" + oldHash);
+      const revOptions: any = {};
+      if (parsed.expireAt) revOptions.expiration = parsed.expireAt;
+      await c.env.KV.put("url:" + newHash, body.id, revOptions);
+    }
+
+    parsed.url = newUrl;
+    const writeOptions: any = { metadata: { url: newUrl, clicks: parsed.clicks || 0, expireAt: parsed.expireAt } };
+    if (parsed.expireAt) writeOptions.expiration = parsed.expireAt;
+    
+    await c.env.KV.put(body.id, JSON.stringify(parsed), writeOptions);
+    return c.json({ success: true });
+  }
+  return c.json({ error: "无效指令" }, 400);
+});
+
+app.get("/:id", async (c) => {
+  const paramId = c.req.param("id");
+  if (paramId === "assets" || paramId === "api" || paramId === "favicon.ico") return c.notFound();
+
+  const isStatRequest = paramId.endsWith("+");
+  const id = isStatRequest ? paramId.slice(0, -1) : paramId;
+
+  if (isStatRequest && id === "admin") {
+    const pwd = c.req.query("pwd");
+    const defaultPwd = c.env.ADMIN_PWD_DEFAULT || "admin888*";
+    const currentPwd = (await c.env.KV.get("admin_pwd")) || defaultPwd;
+    
+    if (pwd !== currentPwd) {
+      return c.html(`<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Oops!</title><style>body{font-family:-apple-system,sans-serif;background:#f4f4f4;display:flex;justify-content:center;align-items:center;height:100vh;margin:0;} .box{background:white;padding:40px 60px;border-radius:24px;box-shadow:0 12px 48px rgba(0,0,0,0.1);text-align:center;} h2{margin:0 0 10px 0;color:#1d1d1f;font-size:24px;} p{color:#6e6e73;margin:0;font-size:15px;}</style></head><body><div class="box"><h2>❌ 访问失败</h2><p>🔒 访问受限，请输入正确的访问凭证</p></div></body></html>`, 401);
+    }
+
+    const list = await c.env.KV.list({ limit: 1000 });
+    const validKeys = list.keys.filter(k => k.name !== "admin_pwd" && !k.name.startsWith("url:") && !k.name.startsWith("rate_limit:") && !k.name.startsWith("whitelist_ip:"));
+    
+    const items = await Promise.all(validKeys.map(async (k) => {
+      const meta: any = k.metadata || {};
+      let url = meta.url;
+      let clicks = meta.clicks || 0;
+      if (!url) {
+        const raw = await c.env.KV.get(k.name);
+        if (raw) {
+          url = raw;
+          try { const p = JSON.parse(raw); if (p && p.url) { url = p.url; clicks = p.clicks || 0; } } catch(e) {}
+        } else url = "未知";
+      }
+      return { id: k.name, url, clicks, expireAt: k.expiration };
+    }));
+    
+    items.sort((a, b) => b.clicks - a.clicks);
+
+    const html = `<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>总控台 - MOZUI 短链接</title>
+  <style>
+    body { font-family: -apple-system, "SF Pro Display", sans-serif; background-color: #f4f4f4; background-image: url('https://api.dujin.org/bing/1920.php'); background-size: cover; background-position: center; margin: 0; color: #1D1D1F; height: 100vh; overflow: hidden; padding: 40px 20px; box-sizing: border-box; }
+    .dashboard { max-width: 1240px; height: 100%; display: flex; flex-direction: column; margin: 0 auto; background: rgba(255, 255, 255, 0.45); backdrop-filter: blur(40px); padding: 35px 40px; border-radius: 32px; border: 1px solid rgba(255,255,255,0.4); box-shadow: 0 12px 48px rgba(0,0,0,0.12); box-sizing: border-box; }
+    .header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 25px; flex-shrink: 0; }
+    h1 { margin: 0; font-size: 32px; font-weight: 700; letter-spacing: -0.02em; }
+    .controls { display: flex; align-items: center; gap: 16px; }
+    .search-box { position: relative; width: 220px; }
+    .search-input { width: 100%; padding: 10px 14px 10px 36px; border-radius: 20px; border: 1px solid rgba(0,0,0,0.08); background: rgba(255,255,255,0.6); font-size: 14px; font-weight: 500; color: #1D1D1F; outline: none; transition: all 0.2s; box-sizing: border-box; }
+    .search-input:focus { background: #fff; border-color: #0071E3; box-shadow: 0 0 0 3px rgba(0, 113, 227, 0.15); }
+    .search-icon { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); width: 15px; height: 15px; stroke: rgba(60, 60, 67, 0.5); stroke-width: 2.2; fill: none; stroke-linecap: round; pointer-events: none; }
+    .btn-icon-only { display: flex; align-items: center; justify-content: center; width: 38px; height: 38px; border-radius: 50%; border: 1px solid rgba(0,0,0,0.08); background: rgba(255,255,255,0.6); cursor: pointer; transition: all 0.2s; color: #1D1D1F; padding: 0; }
+    .btn-icon-only svg { width: 16px; height: 16px; stroke: currentColor; stroke-width: 2.2; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+    .btn-icon-only:hover { background: #FFFFFF; border-color: #0071E3; color: #0071E3; box-shadow: 0 2px 8px rgba(0,113,227,0.15); }
+    .total-count { font-size: 14px; color: #6E6E73; font-weight: 500; background: rgba(0,0,0,0.05); padding: 8px 16px; border-radius: 20px; }
+    .grid { flex: 1; overflow-y: auto; display: grid; grid-template-columns: repeat(4, 1fr); gap: 20px; align-content: start; padding-right: 12px; padding-bottom: 20px; }
+    @media (max-width: 1000px) { .grid { grid-template-columns: repeat(3, 1fr); } }
+    @media (max-width: 768px) { .grid { grid-template-columns: repeat(2, 1fr); } }
+    .grid::-webkit-scrollbar { width: 6px; }
+    .grid::-webkit-scrollbar-track { background: transparent; }
+    .grid::-webkit-scrollbar-thumb { background: rgba(0,0,0,0.15); border-radius: 10px; }
+    .card { background: rgba(255, 255, 255, 0.75); border-radius: 20px; padding: 18px; border: 1px solid rgba(0,0,0,0.05); transition: all 0.2s; box-shadow: 0 4px 12px rgba(0,0,0,0.03); display: flex; flex-direction: column; }
+    .card:hover { transform: translateY(-3px); background: rgba(255, 255, 255, 0.95); box-shadow: 0 8px 24px rgba(0,0,0,0.08); }
+    .card-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; gap: 8px; }
+    .card-id { font-size: 17px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .badges { display: flex; gap: 4px; align-items: center; flex-shrink: 0; }
+    .card-clicks { font-size: 12px; font-weight: 600; color: #0071E3; background: rgba(0,113,227,0.1); padding: 3px 8px; border-radius: 10px; margin-right: 4px; }
+    .action-btn { background: none; border: none; cursor: pointer; padding: 6px; border-radius: 8px; display: flex; transition: background 0.2s; }
+    .action-btn:hover { background: rgba(0,0,0,0.08); }
+    .action-btn svg { width: 14px; height: 14px; stroke: #6E6E73; stroke-width: 2.2; fill: none; stroke-linecap: round; }
+    .btn-copy:hover svg { stroke: #0071E3; }
+    .btn-delete:hover svg { stroke: #FF3B30; }
+    .card-url { font-size: 13px; color: #6E6E73; word-break: break-all; margin-bottom: 14px; line-height: 1.4; flex-grow: 1; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+    .card-footer { font-size: 12px; font-weight: 500; border-top: 1px solid rgba(0,0,0,0.05); padding-top: 12px; }
+    .permanent { color: #34C759; }
+    .timer { color: #FF9F0A; font-variant-numeric: tabular-nums; }
+    .expired { color: #FF3B30; }
+    .pagination { display: flex; justify-content: center; align-items: center; gap: 12px; margin-top: 20px; flex-shrink: 0; }
+    .page-btn { display: flex; align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: 50%; border: 1px solid rgba(0,0,0,0.08); background: rgba(255,255,255,0.6); cursor: pointer; transition: all 0.2s; padding: 0; }
+    .page-btn svg { width: 18px; height: 18px; stroke: #1D1D1F; stroke-width: 2.5; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+    .page-btn:hover:not(:disabled) { background: #fff; border-color: #0071E3; box-shadow: 0 2px 8px rgba(0,113,227,0.15); }
+    .page-btn:hover:not(:disabled) svg { stroke: #0071E3; }
+    .page-btn:disabled { opacity: 0.4; cursor: not-allowed; background: transparent; }
+    .page-number-indicator { font-size: 14px; font-weight: 600; min-width: 40px; text-align: center; }
+    .toast-container { position: fixed; top: 32px; left: 50%; transform: translateX(-50%); z-index: 9999; pointer-events: none; }
+    .toast-message { background: rgba(255, 255, 255, 0.9); backdrop-filter: blur(24px); border-radius: 100px; padding: 12px 24px; font-size: 14px; font-weight: 600; box-shadow: 0 8px 32px rgba(0,0,0,0.12); border: 1px solid rgba(0,0,0,0.05); animation: toastIn 0.3s forwards, toastOut 0.4s 2.5s forwards; }
+    @keyframes toastIn { from { opacity: 0; transform: translateY(-30px); } to { opacity: 1; transform: translateY(0); } }
+    @keyframes toastOut { from { opacity: 1; transform: translateY(0); } to { opacity: 0; transform: translateY(-20px); } }
+    .modal-overlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.4); z-index: 999; display: flex; justify-content: center; align-items: center; opacity: 0; pointer-events: none; transition: opacity 0.2s; }
+    .modal-overlay.show { opacity: 1; pointer-events: auto; }
+    .modal-content { background: rgba(255, 255, 255, 0.85); backdrop-filter: blur(40px); padding: 30px; border-radius: 24px; width: 90%; max-width: 420px; box-shadow: 0 20px 60px rgba(0,0,0,0.2); transform: scale(0.95); transition: transform 0.2s; }
+    .modal-overlay.show .modal-content { transform: scale(1); }
+    .modal-title { margin: 0 0 15px 0; font-size: 20px; font-weight: 600; }
+    .modal-input { width: 100%; padding: 14px; border-radius: 12px; border: 1px solid rgba(0,0,0,0.1); background: rgba(255,255,255,0.8); font-size: 15px; margin-bottom: 20px; outline: none; box-sizing: border-box; }
+    .modal-input:focus { border-color: #0071E3; box-shadow: 0 0 0 3px rgba(0, 113, 227, 0.15); }
+    .modal-actions { display: flex; gap: 10px; justify-content: flex-end; }
+    .modal-btn { padding: 10px 20px; border-radius: 12px; border: none; font-size: 14px; font-weight: 600; cursor: pointer; transition: all 0.2s; }
+    .btn-cancel { background: rgba(0,0,0,0.08); } .btn-cancel:hover { background: rgba(0,0,0,0.12); }
+    .btn-primary { background: #0071E3; color: white; } .btn-primary:hover { background: #147BE5; }
+    .btn-danger { background: #FF3B30; color: white; } .btn-danger:hover { background: #D70015; }
+    .footer { text-align: center; font-size: 13px; color: #86868B; margin-top: 20px; flex-shrink: 0; font-weight: 500; }
+    .footer a { color: #0071E3; text-decoration: none; }
+    .footer a:hover { text-decoration: underline; }
+  </style>
+</head>
+<body>
+  <div id="toastContainer"></div>
+  <div class="dashboard">
+    <div class="header">
+      <h1>MOZUI 总控台</h1>
+      <div class="controls">
+        <div class="search-box">
+          <input type="text" id="searchInput" class="search-input" placeholder="搜索后缀或长链接..." oninput="handleSearch(this.value)">
+          <svg class="search-icon" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+        </div>
+        <button class="btn-icon-only" onclick="whitelistCurrentIp()" title="信任当前网络环境">
+          <svg viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path></svg>
+        </button>
+        <button class="btn-icon-only" onclick="openPwdModal()" title="修改管理密码">
+          <svg viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>
+        </button>
+        <div class="total-count" id="totalCount">共 ${items.length} 个</div>
+      </div>
+    </div>
+    <div class="grid" id="grid"></div>
+    <div class="pagination" id="pagination"></div>
+    <div class="footer">
+      MOZUI 短链接 | GitHub: <a href="https://github.com/missyouling/mozui-sl" target="_blank">missyouling/mozui-sl</a>
+    </div>
+  </div>
+  <div class="modal-overlay" id="modal"><div class="modal-content" id="modal-body"></div></div>
+
+  <script>
+    const allItems = ${JSON.stringify(items)};
+    const pwd = "${pwd}";
+    const ITEMS_PER_PAGE = 12;
+    let filteredItems = [...allItems];
+    let currentPage = 1;
+    let currentEditingId = null;
+    let toastTimer = null;
+
+    function showToast(msg) {
+      const tc = document.getElementById('toastContainer');
+      tc.innerHTML = \`<div class="toast-container"><div class="toast-message">\${msg}</div></div>\`;
+      if(toastTimer) clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => tc.innerHTML = '', 3000);
+    }
+    function copyLink(id) { navigator.clipboard.writeText(window.location.origin + '/' + id).then(() => showToast('✅ 链接已复制')); }
+
+    async function whitelistCurrentIp() {
+      const res = await fetch('/api/admin/action', { method: 'POST', body: JSON.stringify({ action: 'whitelist_ip', pwd }) });
+      const data = await res.json();
+      data.success ? showToast('🛡️ 当前网络已加入白名单！') : showToast('❌ 授权失败');
+    }
+
+    function handleSearch(query) {
+      const q = query.toLowerCase().trim();
+      filteredItems = allItems.filter(item => item.id.toLowerCase().includes(q) || item.url.toLowerCase().includes(q));
+      document.getElementById('totalCount').innerText = \`共 \${filteredItems.length} 个\`;
+      renderPage(1);
+    }
+
+    function renderPage(page) {
+      currentPage = page;
+      const start = (page - 1) * ITEMS_PER_PAGE;
+      const paginated = filteredItems.slice(start, start + ITEMS_PER_PAGE);
+      const grid = document.getElementById('grid');
+      if(filteredItems.length === 0) {
+         grid.innerHTML = '<p style="text-align:center; width:100%; grid-column:1/-1; margin-top:50px; color:#86868B">未找到匹配的链接</p>';
+         document.getElementById('pagination').innerHTML = ''; return;
+      }
+      grid.innerHTML = paginated.map(item => \`
+        <div class="card">
+          <div class="card-header">
+            <span class="card-id">/\${item.id}</span>
+            <div class="badges">
+              <span class="card-clicks">\${item.clicks} 次</span>
+              <button class="action-btn btn-copy" onclick="copyLink('\${item.id}')" title="复制链接">
+                <svg viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+              </button>
+              <button class="action-btn" onclick="openEditModal('\${item.id}', '\${item.url}')" title="编辑">
+                <svg viewBox="0 0 24 24"><path d="M12 20h9"></path><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path></svg>
+              </button>
+              <button class="action-btn btn-delete" onclick="openDeleteModal('\${item.id}')" title="删除">
+                <svg viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
+              </button>
+            </div>
+          </div>
+          <div class="card-url" title="\${item.url}">\${item.url}</div>
+          <div class="card-footer">
+            \${item.expireAt ? \`<span class="timer" data-expire="\${item.expireAt}">计算中...</span>\` : \`<span class="permanent">永久有效</span>\`}
+          </div>
+        </div>
+      \`).join('');
+      renderPagination(); updateTimers();
+    }
+
+    function renderPagination() {
+      const totalPages = Math.ceil(filteredItems.length / ITEMS_PER_PAGE);
+      if (totalPages <= 1) { document.getElementById('pagination').innerHTML = ''; return; }
+      document.getElementById('pagination').innerHTML = \`
+        <button class="page-btn" \${currentPage === 1 ? 'disabled' : ''} onclick="renderPage(\${currentPage - 1}); document.getElementById('grid').scrollTo(0,0);">
+          <svg viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"></polyline></svg>
+        </button>
+        <span class="page-number-indicator">\${currentPage} / \${totalPages}</span>
+        <button class="page-btn" \${currentPage === totalPages ? 'disabled' : ''} onclick="renderPage(\${currentPage + 1}); document.getElementById('grid').scrollTo(0,0);">
+          <svg viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"></polyline></svg>
+        </button>
+      \`;
+    }
+
+    function showModal(html) { document.getElementById('modal-body').innerHTML = html; document.getElementById('modal').classList.add('show'); }
+    function hideModal() { document.getElementById('modal').classList.remove('show'); }
+
+    function openPwdModal() {
+      showModal(\`
+        <h3 class="modal-title">修改管理密码</h3>
+        <input type="password" id="new-pwd-input" class="modal-input" placeholder="输入新密码 (至少3位)">
+        <div class="modal-actions"><button class="modal-btn btn-cancel" onclick="hideModal()">取消</button><button class="modal-btn btn-primary" onclick="submitPwd()">确认</button></div>
+      \`);
+      document.getElementById('new-pwd-input').focus();
+    }
+    async function submitPwd() {
+      const newPwd = document.getElementById('new-pwd-input').value.trim();
+      if(newPwd.length < 3) return showToast('⚠️ 密码太短');
+      const res = await fetch('/api/admin/action', { method: 'POST', body: JSON.stringify({ action: 'change_pwd', pwd, newPwd }) });
+      if((await res.json()).success) {
+        showToast('✅ 密码修改成功！'); setTimeout(() => window.location.href = '/admin+?pwd=' + encodeURIComponent(newPwd), 1000);
+      } else showToast('❌ 修改失败');
+    }
+
+    function openEditModal(id, url) {
+      currentEditingId = id;
+      showModal(\`<h3 class="modal-title">编辑 (/\${id})</h3><input type="text" id="edit-input" class="modal-input" value="\${url}"><div class="modal-actions"><button class="modal-btn btn-cancel" onclick="hideModal()">取消</button><button class="modal-btn btn-primary" onclick="submitEdit()">保存</button></div>\`);
+    }
+    async function submitEdit() {
+      const newUrl = document.getElementById('edit-input').value.trim();
+      if(!newUrl) return;
+      const res = await fetch('/api/admin/action', { method: 'POST', body: JSON.stringify({ action: 'edit', id: currentEditingId, newUrl, pwd }) });
+      const data = await res.json();
+      if (data.error) return showToast('❌ ' + data.error);
+      allItems.find(i => i.id === currentEditingId).url = newUrl;
+      handleSearch(document.getElementById('searchInput').value); hideModal(); showToast('✅ 修改成功');
+    }
+
+    function openDeleteModal(id) {
+      currentEditingId = id;
+      showModal(\`<h3 class="modal-title">确定删除吗？</h3><p style="color:#6E6E73;margin-bottom:20px;font-size:14px">删除后短链 <b>/\${id}</b> 将失效。</p><div class="modal-actions"><button class="modal-btn btn-cancel" onclick="hideModal()">取消</button><button class="modal-btn btn-danger" onclick="submitDelete()">销毁</button></div>\`);
+    }
+    async function submitDelete() {
+      await fetch('/api/admin/action', { method: 'POST', body: JSON.stringify({ action: 'delete', id: currentEditingId, pwd }) });
+      const idx = allItems.findIndex(i => i.id === currentEditingId);
+      if(idx > -1) allItems.splice(idx, 1);
+      handleSearch(document.getElementById('searchInput').value); hideModal(); showToast('🗑️ 已销毁');
+    }
+
+    function updateTimers() {
+      const now = Math.floor(Date.now() / 1000);
+      document.querySelectorAll('.timer').forEach(el => {
+        const diff = parseInt(el.getAttribute('data-expire')) - now;
+        if (diff <= 0) { el.innerHTML = "已焚毁"; el.className = "expired"; } 
+        else {
+          const d = Math.floor(diff / 86400), h = Math.floor((diff % 86400) / 3600), m = Math.floor((diff % 3600) / 60), s = diff % 60;
+          el.innerHTML = "剩余 " + (d>0?d+"天 ":"") + String(h).padStart(2, '0') + ":" + String(m).padStart(2, '0') + ":" + String(s).padStart(2, '0');
+        }
+      });
+    }
+    setInterval(updateTimers, 1000); renderPage(1);
+  </script>
+</body>
+</html>`;
+  }
+
+  if (isStatRequest) {
+    const rawData = await c.env.KV.get(id);
+    if (!rawData) return c.html(`<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8"><title>Oops!</title><style>body{font-family:-apple-system,sans-serif;background:#f4f4f4;display:flex;justify-content:center;align-items:center;height:100vh;margin:0;} .box{background:white;padding:40px 60px;border-radius:24px;box-shadow:0 12px 48px rgba(0,0,0,0.1);text-align:center;} h2{margin:0 0 10px 0;color:#1d1d1f;font-size:24px;} p{color:#6e6e73;margin:0;font-size:15px;}</style></head><body><div class="box"><h2>❌ 访问失败</h2><p>链接不存在或已焚毁</p></div></body></html>`, 404);
+    let targetUrl = rawData, clicks = 0;
+    try { const p = JSON.parse(rawData); if (p && p.url) { targetUrl = p.url; clicks = p.clicks || 0; } } catch (e) {}
+    
+    return c.html(`<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>统计 - MOZUI</title><style>body{font-family:-apple-system,sans-serif;background:#f4f4f4;background-image:url('https://api.dujin.org/bing/1920.php');background-size:cover;background-position:center;display:flex;justify-content:center;align-items:center;min-height:100vh;margin:0;color:#1D1D1F;}.card{background:rgba(255,255,255,0.65);backdrop-filter:blur(40px) saturate(180%);-webkit-backdrop-filter:blur(40px) saturate(180%);padding:3rem 2.5rem;border-radius:28px;border:1px solid rgba(255,255,255,0.4);box-shadow:0 12px 48px rgba(0,0,0,0.12);text-align:center;max-width:420px;width:90%;z-index:10;}h2{margin:0 0 5px 0;font-size:24px;font-weight:600;}.slug{font-size:14px;color:#86868B;margin-bottom:25px;font-weight:500;}.number{font-size:72px;font-weight:700;color:#0071E3;margin:10px 0;letter-spacing:-2px;}.label{color:#86868B;font-size:15px;margin-bottom:30px;font-weight:500;}.url-box{word-break:break-all;font-size:14px;color:#1D1D1F;background:rgba(255,255,255,0.6);padding:14px;border-radius:16px;margin-bottom:30px;border:1px solid rgba(0,0,0,0.05);text-align:left;line-height:1.5;}.back-btn{display:inline-block;padding:14px 32px;background:#0071E3;color:white;text-decoration:none;border-radius:20px;font-weight:600;transition:background 0.2s;}.back-btn:hover{background:#147BE5;}</style></head><body><div class="card"><h2>访问统计</h2><div class="slug">/${id}</div><div class="number">${clicks}</div><div class="label">累计跳转次数</div><div class="url-box"><span style="color:#86868B;font-size:12px;display:block;margin-bottom:4px;">目标链接：</span>${targetUrl}</div><a href="/" class="back-btn">返回生成短链</a></div><div style="position: absolute; bottom: 30px; width: 100%; text-align: center; font-size: 13px; color: rgba(255, 255, 255, 0.8); text-shadow: 0 1px 4px rgba(0,0,0,0.2); font-weight: 500; z-index:1;">MOZUI 短链接 | GitHub: <a href="https://github.com/missyouling/mozui-sl" target="_blank" style="color: #fff; text-decoration: none;">missyouling/mozui-sl</a></div></body></html>`);
+  }
+
+  const rawData = await c.env.KV.get(id);
+  if (!rawData) return c.html(`<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8"><title>Oops!</title><style>body{font-family:-apple-system,sans-serif;background:#f4f4f4;display:flex;justify-content:center;align-items:center;height:100vh;margin:0;} .box{background:white;padding:40px 60px;border-radius:24px;box-shadow:0 12px 48px rgba(0,0,0,0.1);text-align:center;} h2{margin:0 0 10px 0;color:#1d1d1f;font-size:24px;} p{color:#6e6e73;margin:0;font-size:15px;}</style></head><body><div class="box"><h2>❌ 访问失败</h2><p>链接不存在或已焚毁</p></div></body></html>`, 404);
+  let targetUrl = rawData, clicks = 0, expireAt: number | undefined = undefined;
+  try { const p = JSON.parse(rawData); if (p && p.url) { targetUrl = p.url; clicks = p.clicks || 0; expireAt = p.expireAt; } } catch (e) {}
+
+  c.executionCtx.waitUntil((async () => {
+    const newData = JSON.stringify({ url: targetUrl, clicks: clicks + 1, expireAt });
+    const writeOptions: any = { metadata: { url: targetUrl, clicks: clicks + 1, expireAt } };
+    if (expireAt) writeOptions.expiration = expireAt;
+    await c.env.KV.put(id, newData, writeOptions);
+  })());
+
+  return c.redirect(targetUrl);
+});

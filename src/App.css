@@ -1,0 +1,353 @@
+:root {
+  --app-text: #1D1D1F;
+  --app-secondary-text: #86868B;
+  --input-placeholder: rgba(60, 60, 67, 0.4);
+  --apple-blue: #0071E3;
+  --apple-blue-hover: #147BE5;
+  --link-color: #0071E3;
+  --border-color: rgba(0, 0, 0, 0.08);
+  --border-radius-input: 16px; 
+  --border-radius-card: 28px; 
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Helvetica Neue", Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+body {
+  margin: 0;
+  padding: 0;
+  color: var(--app-text);
+  overflow-x: hidden;
+  min-height: 100vh;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  background-color: #f4f4f4; 
+}
+
+.container {
+  width: 100%;
+  padding: 2rem 1rem;
+  box-sizing: border-box;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+}
+
+.glass-panel {
+  background: rgba(255, 255, 255, 0.55); 
+  backdrop-filter: blur(30px) saturate(180%); 
+  -webkit-backdrop-filter: blur(30px) saturate(180%);
+  padding: 3.5rem 3rem;
+  border-radius: var(--border-radius-card);
+  border: 1px solid rgba(255, 255, 255, 0.4); 
+  box-shadow: 0 12px 48px rgba(0, 0, 0, 0.12);
+  width: 100%;
+  max-width: 540px; 
+  box-sizing: border-box;
+}
+
+h1 {
+  font-size: 38px;
+  font-weight: 700; 
+  margin: 0 0 2.5rem 0;
+  letter-spacing: -0.04em; 
+  text-align: center;
+}
+
+.input-group {
+  display: flex;
+  flex-direction: column;
+  gap: 16px; 
+  width: 100%;
+  margin-bottom: 2.5rem;
+}
+
+input, select {
+  width: 100%;
+  font-size: 17px;
+  padding: 16px 20px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--border-radius-input);
+  background: rgba(255, 255, 255, 0.6); 
+  color: var(--app-text);
+  transition: all 0.2s ease;
+  outline: none;
+  box-sizing: border-box;
+}
+
+.custom-select-container {
+  position: relative;
+  flex: 1;
+}
+
+.custom-select-trigger {
+  width: 100%;
+  font-size: 17px;
+  padding: 16px 20px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--border-radius-input);
+  background: rgba(255, 255, 255, 0.6); 
+  color: var(--app-text);
+  transition: all 0.2s ease;
+  box-sizing: border-box;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  cursor: pointer;
+  user-select: none;
+}
+
+.custom-select-trigger:hover {
+  background: rgba(255, 255, 255, 0.8);
+}
+
+.custom-select-trigger.active {
+  background: #FFFFFF;
+  border-color: var(--apple-blue);
+  box-shadow: 0 0 0 4px rgba(0, 113, 227, 0.15);
+}
+
+.chevron-icon {
+  width: 16px;
+  height: 16px;
+  stroke: var(--app-secondary-text);
+  transition: transform 0.2s ease;
+}
+
+.custom-select-trigger.active .chevron-icon {
+  transform: rotate(180deg);
+  stroke: var(--apple-blue);
+}
+
+.custom-select-menu {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  width: 100%;
+  background: rgba(255, 255, 255, 0.65);
+  backdrop-filter: blur(40px) saturate(200%);
+  -webkit-backdrop-filter: blur(40px) saturate(200%);
+  border: 1px solid rgba(255, 255, 255, 0.5);
+  border-radius: 20px;
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.15), 0 0 0 1px rgba(0,0,0,0.05);
+  padding: 6px;
+  box-sizing: border-box;
+  z-index: 100;
+  animation: menuFadeIn 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  transform-origin: top center;
+}
+
+@keyframes menuFadeIn {
+  from { opacity: 0; transform: translateY(-10px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.custom-select-option {
+  padding: 12px 16px;
+  font-size: 16px;
+  border-radius: 14px;
+  cursor: pointer;
+  transition: all 0.1s ease;
+  color: var(--app-text);
+  display: flex;
+  align-items: center;
+}
+
+.custom-select-option:hover {
+  background: var(--apple-blue);
+  color: #FFFFFF;
+}
+
+.custom-select-option.selected {
+  background: rgba(0, 113, 227, 0.1);
+  color: var(--apple-blue);
+  font-weight: 600;
+}
+
+.custom-select-option.selected:hover {
+  background: var(--apple-blue);
+  color: #FFFFFF;
+}
+
+input:focus, select:focus {
+  background: #FFFFFF;
+  border-color: var(--apple-blue);
+  box-shadow: 0 0 0 4px rgba(0, 113, 227, 0.15);
+}
+
+input::placeholder {
+  color: var(--input-placeholder);
+}
+
+.slug-tooltip {
+  font-size: 13px;
+  color: var(--app-secondary-text);
+  margin-top: -4px;
+  margin-bottom: 8px;
+  text-align: center; 
+}
+
+.generate-btn {
+  width: 100%;
+  padding: 16px 28px;
+  font-size: 17px;
+  font-weight: 600;
+  border-radius: var(--border-radius-input);
+  border: none;
+  background-color: var(--apple-blue);
+  color: white;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  margin-top: 8px;
+}
+
+.generate-btn:hover {
+  background-color: var(--apple-blue-hover);
+}
+
+.generate-btn:disabled {
+  background-color: rgba(0, 0, 0, 0.08);
+  color: rgba(0, 0, 0, 0.3);
+  cursor: not-allowed;
+}
+
+.result-fade-in {
+  animation: fadeIn 0.4s ease-out;
+  width: 100%;
+}
+
+.result {
+  text-align: center; 
+}
+
+.result-label {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--app-secondary-text);
+  margin: 0 0 1rem 0;
+}
+
+.link-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1.2rem 1.5rem;
+  background: rgba(255, 255, 255, 0.5); 
+  border-radius: 16px;
+  border: 1px solid rgba(0, 0, 0, 0.05);
+  margin-bottom: 1.5rem; 
+}
+
+.short-link {
+  font-size: 18px;
+  font-weight: 500;
+  color: var(--link-color);
+  text-decoration: none;
+  word-break: break-all;
+}
+
+.short-link:hover {
+  text-decoration: underline;
+}
+
+.copy-btn {
+  padding: 8px 18px;
+  font-size: 14px;
+  font-weight: 600;
+  border-radius: 20px;
+  border: none;
+  background-color: var(--app-text);
+  color: white;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  white-space: nowrap;
+}
+
+.copy-btn:hover {
+  opacity: 0.85;
+}
+
+.qr-container {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 1.5rem;
+  background: rgba(255, 255, 255, 0.6);
+  border-radius: var(--border-radius-input);
+  border: 1px solid rgba(0, 0, 0, 0.05);
+}
+
+.qr-code {
+  width: 140px;
+  height: 140px;
+  border-radius: 12px;
+  margin-bottom: 12px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
+}
+
+.qr-tip {
+  font-size: 13px;
+  color: var(--app-secondary-text);
+  margin: 0;
+}
+
+/* --- 🏆 新增：全局自定义 Toast 提示框（替换 Alert） --- */
+.toast-container {
+  position: fixed;
+  top: 32px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 9999;
+  pointer-events: none; /* 防止遮挡下方点击 */
+}
+
+.toast-message {
+  background: rgba(255, 255, 255, 0.85);
+  backdrop-filter: blur(24px) saturate(180%);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  border: 1px solid rgba(0, 0, 0, 0.05);
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.12);
+  padding: 16px 28px;
+  border-radius: 100px; /* 药丸形状 */
+  color: #1D1D1F;
+  font-size: 15px;
+  font-weight: 500;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
+  
+  /* 进入和离开动画 */
+  animation: toastSlideDown 0.4s cubic-bezier(0.16, 1, 0.3, 1) forwards, toastFadeOut 0.4s ease 2.6s forwards;
+}
+
+@keyframes toastSlideDown {
+  from { opacity: 0; transform: translateY(-30px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes toastFadeOut {
+  from { opacity: 1; transform: translateY(0); }
+  to { opacity: 0; transform: translateY(-20px); }
+}
+
+/* 🏆 版权页脚样式 */
+.footer {
+  margin-top: 1.5rem;
+  text-align: center;
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.8);
+  text-shadow: 0 1px 4px rgba(0,0,0,0.2);
+  font-weight: 500;
+  z-index: 1;
+}
+.footer a {
+  color: #fff;
+  text-decoration: none;
+  transition: opacity 0.2s;
+}
+.footer a:hover {
+  opacity: 0.8;
+  text-decoration: underline;
+}
