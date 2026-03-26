@@ -1,8 +1,8 @@
 /**
- * MOZUI - 极致 macOS 风格 Serverless 短链接系统
+ * MOZUI - 极致 macOS 风格 Serverless 短链接系统 (单文件免编译版)
  * 部署方式：复制全部代码 -> 粘贴到 Cloudflare Worker -> 绑定 KV 命名空间 (变量名为 KV) -> 完成！
- * 作者博客：mozui.cn
- * GitHub: github.com/missyouling/mozui-sl
+ * 支持环境变量配置：ADMIN_PWD_DEFAULT (默认密码), WHITELIST_IPS (IP白名单)
+ * 作者博客：mozui.cn | GitHub: github.com/missyouling/mozui-sl
  */
 
 export default {
@@ -349,6 +349,15 @@ function renderIndexHtml() {
   </div>
 
   <script>
+    window.onload = () => {
+      const params = new URLSearchParams(window.location.search);
+      const queryUrl = params.get('url');
+      if (queryUrl) {
+        document.getElementById('longUrl').value = queryUrl;
+        setTimeout(() => showToast('💡 已自动填入当前网页链接'), 500);
+      }
+    };
+
     let currentTtl = 0;
     let toastTimer;
 
@@ -491,7 +500,6 @@ function renderAdminHtml(items, pwd) {
     .btn-cancel { background: rgba(0,0,0,0.08); } .btn-cancel:hover { background: rgba(0,0,0,0.12); }
     .btn-primary { background: #0071E3; color: white; } .btn-primary:hover { background: #147BE5; }
     .btn-danger { background: #FF3B30; color: white; } .btn-danger:hover { background: #D70015; }
-
     .footer { text-align: center; font-size: 13px; color: #86868B; margin-top: 20px; flex-shrink: 0; font-weight: 500; }
     .footer a { color: #0071E3; text-decoration: none; }
     .footer a:hover { text-decoration: underline; }
@@ -518,11 +526,9 @@ function renderAdminHtml(items, pwd) {
     </div>
     <div class="grid" id="grid"></div>
     <div class="pagination" id="pagination"></div>
-    
     <div class="footer">
       MOZUI 短链接 | GitHub: <a href="https://github.com/missyouling/mozui-sl" target="_blank">missyouling/mozui-sl</a>
     </div>
-
   </div>
   <div class="modal-overlay" id="modal"><div class="modal-content" id="modal-body"></div></div>
 
