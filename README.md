@@ -4,14 +4,6 @@
 
 ---
 
-## 🚀 在线部署
-
-本系统已部署于 Cloudflare Workers：
-
-**入口地址：** `https://mozui-sl.86756610.workers.dev`
-
----
-
 ## ✨ 核心功能
 
 ### 🎨 界面与体验
@@ -48,11 +40,11 @@
 
 > ⚠️ **这是本系统最重要的一步，请务必记住：**
 
-1. 打开部署地址：`https://mozui-sl.86756610.workers.dev`
+1. 打开你的部署地址（Worker 域名）
 2. 在地址栏**末尾**追加 `/admin+?pwd=你的密码`，例如：
 
 ```
-https://mozui-sl.86756610.workers.dev/admin+?pwd=admin888*
+https://你的域名/admin+?pwd=你的密码
 ```
 
 3. 回车即可进入总控台。
@@ -60,9 +52,11 @@ https://mozui-sl.86756610.workers.dev/admin+?pwd=admin888*
 ### 密码说明
 | 情况 | 密码 |
 |------|------|
-| 首次部署（未配置环境变量） | 默认密码 `admin888*` |
+| 未配置 `ADMIN_PWD_DEFAULT` 环境变量 | 使用系统内置默认密码（见下方部署章节说明） |
 | 配置了 `ADMIN_PWD_DEFAULT` 环境变量 | 使用你设置的密码 |
 | 在后台修改过密码 | 使用新密码（修改后 `ADMIN_PWD_DEFAULT` 不再生效） |
+
+> ⚠️ **强烈建议部署完成后立即进入总控台修改默认密码**，避免被他人进入管理面板。
 
 > 💡 修改密码：进入总控台后，点击右上角「修改密码」即可永久更改（保存在 KV 中）。
 
@@ -98,7 +92,7 @@ javascript:void(window.open('https://t.mozui.cn/?url='+encodeURIComponent(locati
 2. **创建 Worker**：Workers 和 Pages → 创建 Worker → 编辑代码 → 将 `worker/worker.js` 全部代码覆盖粘贴 → 部署
 3. **绑定 KV**：Worker 设置 → 变量和机密 → KV 命名空间绑定 → 变量名严格填写 `KV`，选择刚才的命名空间
 4. **（可选）环境变量**：
-   - `ADMIN_PWD_DEFAULT`：后台默认密码（不填默认 `admin888*`）
+   - `ADMIN_PWD_DEFAULT`：后台默认密码（不填则使用系统内置默认密码，**部署后请立即修改**）
    - `WHITELIST_IPS`：免限流 IP 白名单，逗号分隔
 5. 访问 `你的域名/admin+?pwd=密码` 进入总控台
 
@@ -124,7 +118,7 @@ CLOUDFLARE_API_TOKEN=你的token pnpm run deploy
 | 变量名 | 必填 | 默认值 | 说明 |
 |--------|------|--------|------|
 | `KV` | ✅ | - | KV 命名空间绑定（变量名必须为大写 `KV`） |
-| `ADMIN_PWD_DEFAULT` | 否 | `admin888*` | 管理员面板默认密码 |
+| `ADMIN_PWD_DEFAULT` | 否 | 内置默认密码 | 管理员面板默认密码（建议部署后立即在总控台修改） |
 | `WHITELIST_IPS` | 否 | 空 | 免限流 IP 白名单，逗号分隔 |
 
 ---
