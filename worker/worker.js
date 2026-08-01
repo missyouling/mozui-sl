@@ -343,7 +343,7 @@ function renderIndexHtml() {
     </div>
     
     <div class="footer">
-      MOZUI 短链接 | GitHub: <a href="https://github.com/missyouling/mozui-sl" target="_blank">missyouling/mozui-sl</a>
+      © 2026 MOZUI 短链接系统 · 基于 Cloudflare Workers 构建 · 开源地址：<a href="https://github.com/missyouling/mozui-sl" target="_blank">github.com/missyouling/mozui-sl</a>
     </div>
 
   </div>
@@ -500,7 +500,7 @@ function renderAdminHtml(items, pwd) {
     .btn-cancel { background: rgba(0,0,0,0.08); } .btn-cancel:hover { background: rgba(0,0,0,0.12); }
     .btn-primary { background: #0071E3; color: white; } .btn-primary:hover { background: #147BE5; }
     .btn-danger { background: #FF3B30; color: white; } .btn-danger:hover { background: #D70015; }
-    .footer { text-align: center; font-size: 13px; color: #86868B; margin-top: 20px; flex-shrink: 0; font-weight: 500; }
+    .footer { text-align: center; font-size: 13px; color: #4b5563; margin-top: 20px; flex-shrink: 0; font-weight: 500; }
     .footer a { color: #0071E3; text-decoration: none; }
     .footer a:hover { text-decoration: underline; }
   </style>
@@ -527,7 +527,7 @@ function renderAdminHtml(items, pwd) {
     <div class="grid" id="grid"></div>
     <div class="pagination" id="pagination"></div>
     <div class="footer">
-      MOZUI 短链接 | GitHub: <a href="https://github.com/missyouling/mozui-sl" target="_blank">missyouling/mozui-sl</a>
+      © 2026 MOZUI 短链接系统 · 基于 Cloudflare Workers 构建 · 开源地址：<a href="https://github.com/missyouling/mozui-sl" target="_blank">github.com/missyouling/mozui-sl</a>
     </div>
   </div>
   <div class="modal-overlay" id="modal"><div class="modal-content" id="modal-body"></div></div>
