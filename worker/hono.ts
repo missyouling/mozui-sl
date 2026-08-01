@@ -289,9 +289,6 @@ app.get("/:id", async (c) => {
     <div class="grid" id="grid"></div>
     <div class="pagination" id="pagination"></div>
     
-    <div class="footer">
-      © 2026 MOZUI 短链接系统 · 基于 Cloudflare Workers 构建 · 开源地址：<a href="https://github.com/missyouling/mozui-sl" target="_blank">github.com/missyouling/mozui-sl</a>
-    </div>
 
   </div>
   <div class="modal-overlay" id="modal"><div class="modal-content" id="modal-body"></div></div>
@@ -530,9 +527,6 @@ function renderIndexHtml() {
       </div>
     </div>
     
-    <div class="footer">
-      © 2026 MOZUI 短链接系统 · 基于 Cloudflare Workers 构建 · 开源地址：<a href="https://github.com/missyouling/mozui-sl" target="_blank">github.com/missyouling/mozui-sl</a>
-    </div>
 
   </div>
 
