@@ -204,7 +204,7 @@ app.get("/:id", async (c) => {
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>总控台 - MOZUI 短链接</title>
   <style>
-    body { font-family: -apple-system, "SF Pro Display", sans-serif; background-color: #f4f4f4; background-image: url('https://api.dujin.org/bing/1920.php'); background-size: cover; background-position: center; margin: 0; color: #1D1D1F; height: 100vh; overflow: hidden; padding: 40px 20px; box-sizing: border-box; }
+    body { font-family: -apple-system, "SF Pro Display", sans-serif; background-color: #f4f4f4; background-image: url('https://random.mozuiapp.com/?day=random'); background-size: cover; background-position: center; margin: 0; color: #1D1D1F; height: 100vh; overflow: hidden; padding: 40px 20px; box-sizing: border-box; }
     .dashboard { max-width: 1240px; height: 100%; display: flex; flex-direction: column; margin: 0 auto; background: rgba(255, 255, 255, 0.45); backdrop-filter: blur(40px); padding: 35px 40px; border-radius: 32px; border: 1px solid rgba(255,255,255,0.4); box-shadow: 0 12px 48px rgba(0,0,0,0.12); box-sizing: border-box; }
     .header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 25px; flex-shrink: 0; }
     h1 { margin: 0; font-size: 32px; font-weight: 700; letter-spacing: -0.02em; }
@@ -446,7 +446,7 @@ function renderIndexHtml() {
   <title>MOZUI 短链接生成器</title>
   <style>
     :root { --app-text: #1D1D1F; --app-secondary-text: #86868B; --apple-blue: #0071E3; --apple-blue-hover: #147BE5; --border-color: rgba(0, 0, 0, 0.08); --border-radius-input: 16px; --border-radius-card: 28px; }
-    body { font-family: -apple-system, "SF Pro Display", sans-serif; margin: 0; padding: 0; color: var(--app-text); min-height: 100vh; display: flex; justify-content: center; align-items: center; background-image: url('https://bing.img.run/rand.php'); background-size: cover; background-position: center; background-attachment: fixed; }
+    body { font-family: -apple-system, "SF Pro Display", sans-serif; margin: 0; padding: 0; color: var(--app-text); min-height: 100vh; display: flex; justify-content: center; align-items: center; background-image: url('https://random.mozuiapp.com/?day=random'); background-size: cover; background-position: center; background-attachment: fixed; }
     .container { width: 100%; padding: 2rem 1rem; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; }
     .glass-panel { background: rgba(255, 255, 255, 0.55); backdrop-filter: blur(30px) saturate(180%); -webkit-backdrop-filter: blur(30px) saturate(180%); padding: 3.5rem 3rem; border-radius: var(--border-radius-card); border: 1px solid rgba(255, 255, 255, 0.4); box-shadow: 0 12px 48px rgba(0, 0, 0, 0.12); width: 100%; max-width: 540px; box-sizing: border-box; z-index: 10; }
     h1 { font-size: 38px; font-weight: 700; margin: 0 0 2.5rem 0; letter-spacing: -0.04em; text-align: center; }

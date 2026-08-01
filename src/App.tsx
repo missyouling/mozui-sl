@@ -33,7 +33,7 @@ function App() {
   };
 
   useEffect(() => {
-    const bingRandomUrl = `https://bing.img.run/rand.php?timestamp=${Date.now()}`;
+    const bingRandomUrl = `https://random.mozuiapp.com/?day=random&timestamp=${Date.now()}`;
     document.body.style.backgroundImage = `url('${bingRandomUrl}')`;
     document.body.style.backgroundSize = 'cover';
     document.body.style.backgroundPosition = 'center';
