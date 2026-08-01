@@ -509,7 +509,7 @@ function renderAdminHtml(items, pwd) {
   <div id="toastContainer"></div>
   <div class="dashboard">
     <div class="header">
-      <h1>MOZUI 总控台</h1>
+      <h1>总控台</h1>
       <div class="controls">
         <div class="search-box">
           <input type="text" id="searchInput" class="search-input" placeholder="搜索后缀或长链接..." oninput="handleSearch(this.value)">
@@ -535,7 +535,7 @@ function renderAdminHtml(items, pwd) {
   <script>
     const allItems = ${JSON.stringify(items)};
     const pwd = "${pwd}";
-    const ITEMS_PER_PAGE = 12;
+    const ITEMS_PER_PAGE = 20;
     let filteredItems = [...allItems];
     let currentPage = 1;
     let currentEditingId = null;
