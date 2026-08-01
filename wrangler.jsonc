@@ -1,7 +1,7 @@
 {
  "$schema": "node_modules/wrangler/config-schema.json",
- "name": "my-react-app",
- "main": "worker/index.ts",
+ "name": "mozui-sl",
+ "main": "worker/worker.js",
  "compatibility_date": "2025-09-27",
  "assets": {
   "directory": "./dist"
@@ -11,7 +11,8 @@
  },
  "kv_namespaces": [
   {
-   "binding": "KV"
+   "binding": "KV",
+   "id": "eaae515b91dd485cb7126cb66f5b7048"
   }
  ]
 }
